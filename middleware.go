@@ -42,11 +42,12 @@ func trackRequest(appLog *slog.Logger, next http.Handler) http.Handler {
 			errHits.WithLabelValues(route, statusText).Inc()
 		}
 
-		appLog.Info("request",
-			"method", r.Method,
-			"path", r.URL.Path,
-			"status", capWriter.status,
-			"duration_ms", duration.Milliseconds(),
-		)
+		if capWriter.status >= 500 {
+			appLog.Error("request", "method", r.Method, "path", r.URL.Path, "status", capWriter.status, "duration_ms", duration.Milliseconds())
+		} else if capWriter.status >= 400 {
+			appLog.Warn("request", "method", r.Method, "path", r.URL.Path, "status", capWriter.status, "duration_ms", duration.Milliseconds())
+		} else {
+			appLog.Info("request", "method", r.Method, "path", r.URL.Path, "status", capWriter.status, "duration_ms", duration.Milliseconds())
+		}
 	})
 }

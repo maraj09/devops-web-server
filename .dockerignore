@@ -1,0 +1,10 @@
+.git
+.github
+*.md
+*_test.go
+k8s
+terraform
+monitoring
+scripts
+docker-compose*.yml
+.env
