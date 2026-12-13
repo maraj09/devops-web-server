@@ -7,63 +7,46 @@ import (
 	"time"
 )
 
-// ResponseSpy captures the HTTP status code written by a handler.
-type ResponseSpy struct {
+type codeCapture struct {
 	http.ResponseWriter
-	httpCode int
+	status int
 }
 
-func (spy *ResponseSpy) WriteHeader(code int) {
-	spy.httpCode = code
-	spy.ResponseWriter.WriteHeader(code)
+func (c *codeCapture) WriteHeader(code int) {
+	c.status = code
+	c.ResponseWriter.WriteHeader(code)
 }
 
-func (spy *ResponseSpy) Write(chunk []byte) (int, error) {
-	if spy.httpCode == 0 {
-		spy.httpCode = http.StatusOK
-	}
-	return spy.ResponseWriter.Write(chunk)
-}
-
-func bucketPath(rawPath string) string {
-	switch rawPath {
-	case "/", "/health", "/metrics":
+func safeRouteLabel(rawPath string) string {
+	if rawPath == "/" || rawPath == "/health" || rawPath == "/metrics" {
 		return rawPath
-	default:
-		return "/other"
 	}
+	return "/other"
 }
 
-func attachTelemetry(sink *slog.Logger, vault *TelemetryVault, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(writer http.ResponseWriter, req *http.Request) {
-		startedAt := time.Now()
-		spy := &ResponseSpy{ResponseWriter: writer, httpCode: http.StatusOK}
+func trackRequest(appLog *slog.Logger, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		started := time.Now()
+		capWriter := &codeCapture{ResponseWriter: w, status: http.StatusOK}
 
-		next.ServeHTTP(spy, req)
+		next.ServeHTTP(capWriter, r)
 
-		elapsed := time.Since(startedAt)
-		routeKey := bucketPath(req.URL.Path)
-		codeLabel := strconv.Itoa(spy.httpCode)
+		duration := time.Since(started)
+		route := safeRouteLabel(r.URL.Path)
+		statusText := strconv.Itoa(capWriter.status)
 
-		vault.reqTotal.WithLabelValues(routeKey, req.Method, codeLabel).Inc()
-		vault.latencyHist.WithLabelValues(routeKey, req.Method).Observe(elapsed.Seconds())
+		reqHits.WithLabelValues(route, r.Method, statusText).Inc()
+		reqTiming.WithLabelValues(route, r.Method).Observe(duration.Seconds())
 
-		if spy.httpCode >= http.StatusBadRequest {
-			vault.errTotal.WithLabelValues(routeKey, codeLabel).Inc()
+		if capWriter.status >= 400 {
+			errHits.WithLabelValues(route, statusText).Inc()
 		}
 
-		severity := slog.LevelInfo
-		if spy.httpCode >= http.StatusInternalServerError {
-			severity = slog.LevelError
-		} else if spy.httpCode >= http.StatusBadRequest {
-			severity = slog.LevelWarn
-		}
-
-		sink.Log(req.Context(), severity, "http_request",
-			"method", req.Method,
-			"path", req.URL.Path,
-			"status", spy.httpCode,
-			"duration_ms", float64(elapsed.Microseconds())/1000.0,
+		appLog.Info("request",
+			"method", r.Method,
+			"path", r.URL.Path,
+			"status", capWriter.status,
+			"duration_ms", duration.Milliseconds(),
 		)
 	})
 }
