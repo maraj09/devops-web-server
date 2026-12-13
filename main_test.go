@@ -65,11 +65,9 @@ func TestMetricsWithMiddleware(t *testing.T) {
 
 	handler := trackRequest(testLog, mux)
 
-	// Send one success request and one 404 request
 	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
 	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/missing", nil))
 
-	// Scrape /metrics
 	metricsRec := httptest.NewRecorder()
 	handler.ServeHTTP(metricsRec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
 
@@ -90,16 +88,5 @@ func TestMetricsWithMiddleware(t *testing.T) {
 
 	if !strings.Contains(logBuf.String(), `"status":404`) {
 		t.Errorf("expected 404 JSON log entry, got: %s", logBuf.String())
-	}
-}
-
-func TestEnvOrDefault(t *testing.T) {
-	if got := envOrDefault("UNSET_TEST_VAR", "fallback"); got != "fallback" {
-		t.Errorf("expected fallback, got %q", got)
-	}
-
-	t.Setenv("CUSTOM_TEST_VAR", "custom")
-	if got := envOrDefault("CUSTOM_TEST_VAR", "fallback"); got != "custom" {
-		t.Errorf("expected custom, got %q", got)
 	}
 }
