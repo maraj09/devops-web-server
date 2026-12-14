@@ -1,0 +1,18 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: devops-web-server
+  namespace: devops-web-server
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: devops-app.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: devops-web-server
+                port:
+                  number: 80
