@@ -1,0 +1,8 @@
+[Unit]
+Description=System Health Check Script
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/system_health.sh --log-file /var/log/system_health.log --cpu 90 --mem 85 --disk 80
+SuccessExitStatus=0 1

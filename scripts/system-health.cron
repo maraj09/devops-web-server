@@ -1,0 +1,2 @@
+# Run system_health.sh every 5 minutes
+*/5 * * * * /usr/local/bin/system_health.sh --log-file /var/log/system_health.log --cpu 90 --mem 85 --disk 80 >> /var/log/system_health_cron.out 2>&1

@@ -1,0 +1,8 @@
+.env
+coverage.out
+health_log.txt*
+*.tfstate
+*.tfstate.*
+.terraform/
+.terraform.lock.hcl
+k8s/secret.yaml
