@@ -1,0 +1,46 @@
+groups:
+  - name: devops-alerts
+    rules:
+      - alert: AppInstanceDown
+        expr: up{job="devops-web-server"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "App instance is down"
+          description: "Prometheus cannot scrape the app for 1 minute."
+
+      - alert: HighHttpErrorRate
+        expr: |
+          sum(rate(http_errors_total[5m]))
+          /
+          clamp_min(sum(rate(http_requests_total[5m])), 0.001) > 0.05
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "HTTP error rate > 5%"
+          description: "More than 5% of HTTP requests returned 4xx/5xx over 5 minutes."
+
+      - alert: HostDiskUsageHigh
+        expr: |
+          (1 - (node_filesystem_avail_bytes{fstype!~"tmpfs|fuse.lxcfs|squashfs|vfat"}
+          / node_filesystem_size_bytes{fstype!~"tmpfs|fuse.lxcfs|squashfs|vfat"})) * 100 > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Host disk usage > 80%"
+          description: "Filesystem {{ $labels.mountpoint }} is over 80% full."
+
+      - alert: ContainerMemoryNearLimit
+        expr: |
+          (container_memory_working_set_bytes{name!=""}
+          / container_spec_memory_limit_bytes{name!=""}) > 0.85
+          and container_spec_memory_limit_bytes{name!=""} > 0
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Container {{ $labels.name }} memory > 85% of limit"
+          description: "Container is close to its configured memory limit."

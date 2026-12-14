@@ -22,3 +22,9 @@ services:
         limits:
           cpus: "0.50"
           memory: 128M
+    networks:
+      - devops-net
+
+networks:
+  devops-net:
+    driver: bridge
