@@ -52,12 +52,7 @@ jobs:
           dockerfile: Dockerfile
 
       - name: Lint shell scripts
-        run: |
-          if ls scripts/*.sh >/dev/null 2>&1; then
-            shellcheck scripts/*.sh
-          else
-            echo "No scripts/*.sh files yet"
-          fi
+        run: shellcheck scripts/*.sh
 
   trivy-scan:
     name: Build & Trivy Scan

@@ -213,14 +213,6 @@ Set these in GitHub **Settings -> Secrets and variables -> Actions**:
 2. Look right next to it at the **Application Logs (Loki)** panel and filter `{service="app", level=~"WARN|ERROR"} | json` to read the exact failing paths and messages.
 3. If it's `5xx` or latency (`p95`) jumped too, check the **Container Metrics** and **Host Metrics** dashboards to see if the app container hit its 128 MB memory limit or host CPU/disk spiked.
 
-> **Screenshots / Run Outputs (add after running locally and in AWS):**
-> - `docs/screenshots/grafana-application.png`
-> - `docs/screenshots/grafana-host.png`
-> - `docs/screenshots/grafana-containers.png`
-> - `docs/screenshots/ci-deploy.png`
-> - `docs/screenshots/terraform-apply.png`
-> - `docs/screenshots/k8s-rollout.png`
-
 ---
 
 ## Design Decisions
