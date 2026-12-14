@@ -1,0 +1,98 @@
+name: Build, Push & Deploy
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  id-token: write   # Needed for GitHub OIDC auth with AWS
+  contents: read
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+  ECR_REPO: ${{ vars.ECR_REPOSITORY || 'devops-web-server-production' }}
+
+jobs:
+  build-and-push:
+    name: Build & Push Multi-Arch Image
+    runs-on: ubuntu-latest
+    outputs:
+      image_uri: ${{ steps.tags.outputs.image_uri }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Auth to AWS via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Generate SHA and SemVer tags
+        id: tags
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          SEMVER="v1.0.${GITHUB_RUN_NUMBER}"
+          BASE="${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPO }}"
+          echo "image_uri=${BASE}:sha-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "all_tags=${BASE}:sha-${SHORT_SHA},${BASE}:${SEMVER}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build and push (amd64 + arm64)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.tags.outputs.all_tags }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    name: Deploy to EC2 via SSM
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    steps:
+      - name: Auth to AWS via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Deploy new container with /health check & auto-rollback
+        env:
+          INSTANCE_ID: ${{ secrets.EC2_INSTANCE_ID }}
+          NEW_IMAGE: ${{ needs.build-and-push.outputs.image_uri }}
+          DEPLOY_ENV: ${{ vars.DEPLOY_ENVIRONMENT || 'production' }}
+          LOG_GROUP: ${{ vars.CLOUDWATCH_LOG_GROUP || '/devops-web-server/production' }}
+        run: |
+          CMD_ID=$(aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name "AWS-RunShellScript" \
+            --parameters "$(jq -n \
+              --arg img "$NEW_IMAGE" \
+              --arg reg "$AWS_REGION" \
+              --arg env "$DEPLOY_ENV" \
+              --arg log "$LOG_GROUP" '{
+                commands: [
+                  "set -e",
+                  ("aws ecr get-login-password --region " + $reg + " | docker login --username AWS --password-stdin " + ($img | split("/")[0])),
+                  "OLD_IMG=$(docker inspect --format=\"{{.Config.Image}}\" devops-web-server 2>/dev/null || true)",
+                  ("docker pull " + $img),
+                  "docker rm -f devops-web-server >/dev/null 2>&1 || true",
+                  ("docker run -d --name devops-web-server --restart unless-stopped -p 8080:8080 -e PORT=8080 -e ENVIRONMENT=" + $env + " --log-driver=awslogs --log-opt awslogs-region=" + $reg + " --log-opt awslogs-group=" + $log + " " + $img),
+                  "sleep 5",
+                  ("if ! curl -sf http://127.0.0.1:8080/health; then echo \"Health check failed, rolling back\"; docker rm -f devops-web-server || true; if [ -n \"$OLD_IMG\" ]; then docker run -d --name devops-web-server --restart unless-stopped -p 8080:8080 --log-driver=awslogs --log-opt awslogs-region=" + $reg + " --log-opt awslogs-group=" + $log + " \"$OLD_IMG\"; fi; exit 1; fi")
+                ]
+              }')" \
+            --query "Command.CommandId" \
+            --output text)
+
+          aws ssm wait command-executed \
+            --command-id "$CMD_ID" \
+            --instance-id "$INSTANCE_ID"
